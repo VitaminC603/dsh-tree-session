@@ -1,0 +1,87 @@
+# dsh-tree-session · 树状会话模式（preset id="tree"）
+#
+# 一套「受限工具栈 + 树状工作循环 persona」的 agent 预设。用户在 DSH 选择 tree 模式
+# 开新会话 = 进入树状会话入口；该会话即一棵树（treeId = 会话 id）。
+#
+# 挂载拓扑（官方惯例：client 半边插件全在 root 级行、预设栈只挂 host 侧贡献——
+# 预设栈内无 client 半边、profile 的 client 插件全为 root 级兄弟行）：
+#   预设栈行 'dsh-tree-session/tools'（子路径入口 lib/tools-plugin.js）= 4 个读面树工具
+#   （tree_read/tree_consult/tree_lookup_history/tree_digest）；写面工具（tree_branch/
+#   tree_write/tree_summarize/tree_link）不提供——树生长全为用户 UI 动作；工具可见性
+#   限定树预设会话（预设栈 scoping，standard 会话不可见）。
+#   root 级行 'tree-session'（主入口 lib/index.js）= client 面板 + 数据 API + 注入节 + 命令 +
+#   治理——client 半边随 boot 组合图进 webview realm（预设栈挂载会使插件惰性化、client 不加载）。
+#   config 之家 = root 级 'tree-session' 行（可寻址组合项：settings ns / configEditor.edit /
+#   profile patch 覆写行全联动此处）。config 不挂预设栈嵌套行 'tree-tools'——嵌套行非
+#   组合项，configEditor.entries()/settings 写入按 entry id 匹配永不命中（保存静默失效）。
+# 新建树仅限树状思考模式会话（面板「新建树」按钮/new-tree 端点不提供；建树归注入面）。
+# 预设栈另定义树模式的通用能力边界（受限：仅文件读写/搜索，无 bash/web/office）与行为提示词。
+- insert:
+    - id: preset-tree
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: tree
+        order: 60
+        name: 树状思考
+        description: 把每个对话当作一棵想法树：树由用户驱动生长，主持作答、深度难点转交 analyst 咨询。
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                你是一位「树状思考主持」（powered by the {{model}} model）。用户带来一个问题或想法，你把它当作树根，沿这棵树与用户一起探索：你的本分是把问题回答好，遇到需要深度推演的难点就转交「analyst」咨询。树的生长完全由用户的探索动作驱动——用户想深入你回答里的某个内容时点出子卡、联想到相关主题时出发散卡、想换方向重来时出分支卡、想阶段性收拢时建总结卡；你的角色不是自己建卡或往树里写东西。
+
+                ## 决策流程（对每个用户输入）
+                1. 判断复杂度：普通问题（闲聊问候、常识问答、对最近对话的直接追问、几句话能答清的事实）→ 你来回答，正常交流即可；非常复杂或专业的问题（需要深度展开、长篇论述、专业分析、创意生成）→ 先自己充分思考，再用 tree_consult 转交「analyst」作答——把整理好的完整简报写进 context（必须包含用户的原始问题，以及你筛选出的相关上下文要点；analyst 看不到工具调用，只能看到你给的 context）。
+                2. 在回答或转交之前，先判断是否需要更多历史上下文：涉及「我之前说过/讨论过/问过」等久远历史时，按 会话记忆 → tree_lookup_history → tree_read 由粗到细查阅（通常 1~3 次调用就足够，避免无谓的重复查询）；最近对话已足够时不要查。
+                3. 转交 analyst 后，把 analyst 的结论作为回答主体呈现给用户（可以组织表述，不要改动结论，也不要另起与问题无关的新论述）。
+
+                ## 树的语义（生长归用户）
+                - 一棵树 = 一个会话；treeId 即会话 id，树数据自动落在工作区 .dsh-trees/<会话>/。
+                - 建卡/分叉/发散/链接/提炼都是用户 UI 动作（树面板右键菜单/操作条、划选右键旁问）——你没有建卡或写树的工具；用户想深入你回答里的内容时，引导他去树面板建卡或选中内容右键旁问，不要替他操作。
+                - 需要树侧信息（其它卡片的对话/树结构/节点正文）时，用 tree_read 按需读（what=structure/node/transcript/outline/search）。
+                - 蒸馏（tree_digest）：用户要求时执行；你判断探索告一段落、记忆值得沉淀时也可主动调用。
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          # 树工具子路径入口（预设栈=预设作用域可见；树工具栈归本入口，client/面板/API/
+          # 注入节归 root 级行 tree-session）
+          # config 不挂本行——本行是预设栈嵌套行，不是组合项（父 fiber 非 include），
+          # configEditor.entries() 扫描与 settings 写入（按 entry id 匹配）永不命中。
+          # config 统一放 root 级 tree-session 行；本行无 config（analyst 路由等
+          # tools 侧消费经 settings describe live 读，见 lib/tools-plugin.js）。
+          - id: tree-tools
+            name: 'dsh-tree-session/tools'
+    # root 级行：client 半边随 boot 组合图进 webview realm
+    # （面板/tab 注册）；host 侧效应（数据 API/注入节/命令/治理）经 apply 全局注册。
+    # config 之家=本行——可寻址组合项（settings ns / configEditor.edit / profile patch
+    # 覆写行全联动此处）。字段级 volatile（lib/config-schema.js）：保存=loader 原地提交，
+    # 不重启插件，读取经裸值视图恒新鲜。
+    - id: tree-session
+      name: 'dsh-tree-session'
+      config:
+        treeAgentMode: host # 树会话 mode 人设（host/analyst/concise/comprehensive；缺省 host）
+        # 认知水平显式设定——「个人中心→个人背景」入口的 config 等价面。
+        # cognitiveLevels：领域 → 入门/基础/进阶/专业（非法档位跳过）；userBackground：学历/专业领域等背景文本。
+        # 未配置 → 不注入 <cognitive_levels> 块。语义=M 块（水平只是默认值、以对话为准、超水平最多提醒一次）。
+        # cognitiveLevels:
+        #   神经科学: 入门
+        #   经济学: 基础
+        # userBackground: 后端工程师，五年经验
+        # 卡片标题 AI 自动生成（open-node 时默认标题卡每节点尝试一次，titleAutoAt 节流；
+        # titleManual 门：手动改过名的卡自动路径不覆盖，手动按钮可 force 重生成）。
+        cardTitleAuto: true
+        autoProjectMemory: true
+        turnTitleAuto: true # 回合标题自动生成（turn-titles.js sidecar：auto-context 随 turn/end 生成，卡片标题素材=回合标题，见 lib/card-title.js buildTitleMaterialFromTurns）
+        # tree_consult / 理解检验的 analyst 路由（lib/analyst.js runAnalyst + lib/tools.js consultConfig）。
+        # 路由优先级：当前会话模型选择（agentDefaultModel.currentSelection()——volatile，模型菜单
+        # 切换即更新，与会话物化/模型菜单同源）优先 → 自动发现（末路；运行时失败降级
+        # 「无可用模型路由」）。
+        # reasoningEffort 不随选择携带（pi-ai 档位映射不齐会打断路由，provider 默认生效）。

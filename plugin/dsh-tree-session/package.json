@@ -1,0 +1,37 @@
+{
+  "name": "dsh-tree-session",
+  "version": "0.18.4",
+  "private": true,
+  "type": "module",
+  "peerDependencies": {
+    "@deepseek-ai/schemastery": "^3.18.1"
+  },
+  "description": "树状会话模式：把每个对话当作一棵想法树（树生长归用户驱动，主持作答、深度难点转交 analyst），树状思考 harness + 提示词层行为规格。",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./tools": "./lib/tools-plugin.js",
+    "./client": "./client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "files": [
+    "lib/",
+    "client.js",
+    "client/src/",
+    "cordis.patch.yml"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-ui-chat"
+      ]
+    }
+  }
+}
