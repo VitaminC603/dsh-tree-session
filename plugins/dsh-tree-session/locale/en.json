@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Idea tree",
+    "description": "Turns each conversation into an idea tree you grow with UI actions: create cards, branch, diverge, link, and distill. The host answers; deep questions are handed to an analyst consult; distillation maintains memory. Tree data stays local in the workspace (.dsh-trees/) and nothing is sent to external services. Adds a tree-mode preset and an Idea tree settings section."
+  }
+}

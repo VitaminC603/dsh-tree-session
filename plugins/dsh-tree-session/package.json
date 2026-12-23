@@ -1,8 +1,27 @@
 {
   "name": "dsh-tree-session",
   "version": "0.18.4",
-  "private": true,
   "type": "module",
+  "license": "MIT",
+  "author": "dsh-tree-session contributors",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/VitaminC603/dsh-tree-session.git",
+    "directory": "plugins/dsh-tree-session"
+  },
+  "homepage": "https://github.com/VitaminC603/dsh-tree-session#readme",
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "dsh-bundle",
+    "idea-tree",
+    "tree-session",
+    "workspace"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.4"
+  },
   "peerDependencies": {
     "@deepseek-ai/schemastery": "^3.18.1"
   },
@@ -12,13 +31,17 @@
     ".": "./lib/index.js",
     "./tools": "./lib/tools-plugin.js",
     "./client": "./client.js",
-    "./cordis.patch.yml": "./cordis.patch.yml"
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
   },
   "files": [
     "lib/",
     "client.js",
     "client/src/",
-    "cordis.patch.yml"
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg"
   ],
   "dsh": {
     "bundle": {

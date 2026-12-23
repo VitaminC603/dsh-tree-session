@@ -13,7 +13,7 @@
 1. **dsh-tree-session 插件**——把 DSH 的每个对话变成一棵**想法树**（根会话 / 子卡 / 发散卡 / 分支卡 / 总结卡）：树生长（建卡/分叉/发散/链接/提炼）全为用户 UI 动作，主持负责作答、深度难点转交 analyst 咨询、蒸馏维护记忆。行为规格覆盖 harness 层 + 提示词层（AI 工具面零树写、建卡用户专属），纯本地插件，不依赖任何外部官方服务。向 agent 提供树工具族 `tree_read` / `tree_consult` / `tree_lookup_history` / `tree_digest` 四件（写工具不面向 AI），右栏注册「想法树」tab（树画布：节点轮廓编码类型——根双环、子卡实线、发散虚线环、收藏黄点、未读徽章），并实现旁问交互（划选→右键/胶囊→临时卡小窗作答；或点 `@@词@@` 链接起旁问；升格为子卡/发散卡/分支卡）。host 侧含：树存储（`<工作区>/.dsh-trees/<treeId>/`）、节点会话物化（session-as-node）、蒸馏产物（digest + 树会话记忆 + 项目记忆）、回合流水线、级联扫治理、`/tree` 与 `/tree-export` 命令、设置区（9 个 volatile 配置键，见 §3）。
 2. **dsh-term-patch DSH host 补丁配方**——「@@ 智能标记」的宿主侧地基：DSH 自带的 markdown 渲染 bundle（ui-primitives）没有 `@@词@@` token，本配方给它注入一个 `dshTermify` 变换，把 `@@词@@` 变成真 `<a>` 链接（占位域 `https://dsh-term.local/t/<词>`）；插件 client 在捕获阶段拦截该域链接的点击 → 以该词发起旁问。**插件的 `@@` 交互依赖此补丁；不装补丁，`@@词@@` 只是普通文本。**本包只发配方（一组脚本 + 注入块 snippet），不发 DSH 衍生代码与美化器依赖——产物按配方现场重建（§2/§4.3）。
 
-两份交付物相互独立：插件可单独装（树模式全功能，`@@` 降级为纯文本）；补丁单独装无意义（拦截面在插件里）。完整功能文档见 `plugin/dsh-tree-session/README.md`。
+两份交付物相互独立：插件可单独装（树模式全功能，`@@` 降级为纯文本）；补丁单独装无意义（拦截面在插件里）。完整功能文档见 `plugins/dsh-tree-session/README.md`。
 
 ---
 
@@ -39,9 +39,10 @@ dsh-tree-session/                        ← 发布包根（= 仓库根）
 ├── INSTALL.md                              ← 本文件
 ├── README.md                               ← 顶层简读
 ├── LICENSE                                 ← MIT
-├── plugin/dsh-tree-session/                 插件源码快照 v0.18.4（无 .git、无 node_modules）
+├── plugins/dsh-tree-session/                插件源码快照 v0.18.4（无 .git、无 node_modules）
 │   ├── lib/  client.js  client/src/  test/  tools/
-│   └── cordis.patch.yml  package.json  README.md  .gitignore
+│   ├── cordis.patch.yml  package.json  README.md  .gitignore  LICENSE
+│   └── locale/  icon.svg  assets/
 └── dsh-patch/
     └── term-patch/
         ├── term-patch-replay.cjs            入口：两分支判定 + 产出手术产物
@@ -62,7 +63,7 @@ dsh-tree-session/                        ← 发布包根（= 仓库根）
 
 本节用于**新机器/新 profile 部署**，或本机重装（照做即可，幂等）。
 
-1. **放源码**：把 `plugin/dsh-tree-session/` 拷到本机一个稳定位置（任意路径）。纯 ESM 源码 + 已构建 client.js，**无需构建**（改 `client/src/` 才需 `node tools/build-client.mjs`，esbuild 依赖自行安装）。
+1. **放源码**：把 `plugins/dsh-tree-session/` 拷到本机一个稳定位置（任意路径）。纯 ESM 源码 + 已构建 client.js，**无需构建**（改 `client/src/` 才需 `node tools/build-client.mjs`，esbuild 依赖自行安装）。
 2. **profile 接线（三处，目录 `~/.dsh/profiles/<profile名>/`）**：
    - `package.json` → `dependencies` 加：
      `"dsh-tree-session": "link:<插件目录绝对路径>"`
