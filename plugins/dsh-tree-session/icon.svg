@@ -1,9 +1,9 @@
-<svg width="36" height="36" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <path d="M8.85 15.31 Q6.68 14.49 6.39 12.18" stroke="#748FF0" stroke-width="1.5" stroke-linecap="round" fill="none"/>
-  <path d="M11.31 14.50 Q12.11 11.02 11.52 7.50" stroke="#748FF0" stroke-width="1.5" stroke-linecap="round" fill="none"/>
-  <path d="M13.59 15.34 Q16.42 13.75 17.38 10.66" stroke="#748FF0" stroke-width="1.5" stroke-linecap="round" fill="none"/>
-  <circle cx="11.2" cy="18.3" r="4.0" fill="#4263EB"/>
-  <circle cx="4.6" cy="9.9" r="2.9" stroke="#0CA678" stroke-width="1.6" fill="none"/>
-  <circle cx="11.6" cy="4.6" r="2.9" stroke="#0CA678" stroke-width="1.6" fill="none"/>
-  <circle cx="19.2" cy="8.4" r="2.9" stroke="#0CA678" stroke-width="1.6" fill="none"/>
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <path d="M16.45 24.20 Q11.73 18.98 9.80 12.20" stroke="#748FF0" stroke-width="2.2" fill="none"/>
+  <path d="M18.00 23.80 Q18.90 15.70 18.00 7.60" stroke="#748FF0" stroke-width="2.2" fill="none"/>
+  <path d="M19.55 24.20 Q24.27 18.98 26.20 12.20" stroke="#748FF0" stroke-width="2.2" fill="none"/>
+  <circle cx="18.0" cy="27.0" r="3.4" fill="#4263EB"/>
+  <circle cx="9.8" cy="12.2" r="2.9" fill="#0CA678"/>
+  <circle cx="18.0" cy="7.6" r="3.1" fill="#0CA678"/>
+  <circle cx="26.2" cy="12.2" r="2.9" fill="#0CA678"/>
 </svg>
