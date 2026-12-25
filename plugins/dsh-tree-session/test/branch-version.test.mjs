@@ -80,7 +80,7 @@ test('物化版本路径：seed=继承+版本入 agents.create；降级路径无
     const captured = [];
     const agents = { create: async (opts) => { captured.push(opts); return { agent: { id: 'sess-captured' } }; } };
     const readMsgs = () => FIX;
-    const sid = await materializeNodeSession({ store, agents, workspace: ws, treeId: 'bv-tree', nodeId: nVer.id, readMessageEvents: readMsgs });
+    const sid = await materializeNodeSession({ store, agents, workspace: ws, treeId: 'bv-tree', nodeId: nVer.id, readMessageEvents: readMsgs, readSystemHead: () => null });
     assert.equal(sid, 'sess-captured');
     const opt = captured[0];
     assert.ok(opt.seed, '版本路径带 seed');
@@ -95,7 +95,7 @@ test('物化版本路径：seed=继承+版本入 agents.create；降级路径无
       branchingTurnIndex: 9, branchingVersionIndex: 0,
     });
     captured.length = 0;
-    await materializeNodeSession({ store, agents, workspace: ws, treeId: 'bv-tree', nodeId: nBad.id, readMessageEvents: readMsgs });
+    await materializeNodeSession({ store, agents, workspace: ws, treeId: 'bv-tree', nodeId: nBad.id, readMessageEvents: readMsgs, readSystemHead: () => null });
     assert.equal(captured[0].seed, undefined, '越界降级无 seed');
   } finally { fs.rmSync(ws, { recursive: true, force: true }); }
 });

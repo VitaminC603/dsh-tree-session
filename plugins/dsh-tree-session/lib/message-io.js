@@ -155,5 +155,26 @@ export function readSessionMessageEvents(sessionId) {
   return out;
 }
 
+// 读会话保护系统头帧（首条 surfaceOp='append' 的 system/message）。
+// 消费方：sessions.js 分支卡数据级继承——seed.js 把它前置进 seed 首事件。
+// 依据：DSH session.v4 读回校验器强制「surface 首帧必须是 system/message」
+// （protected first surface head；dsh-session-persistence-jsonl worker：
+// foldSurface/restore 路径 "system/message requires a protected first surface head"）。
+// 以 user/message 起始的 seed → 首活 turn 核心追加系统提示词帧 → 读回必败。
+// 共享 getSessionEvents 解析缓存（一次解压多读共享）。
+// 返回 {type, data, time, surfaceOp}（与 readSessionMessageEvents 元素同形态）；
+// 无文件/无头帧 → null（调用方合成占位头并 warn）。
+export function readSessionSystemHead(sessionId) {
+  if (typeof sessionId !== 'string' || !sessionId) return null;
+  const events = getSessionEvents(sessionId);
+  if (events === null) return null;
+  for (const o of events) {
+    if (!o || o.type !== 'system/message') continue;
+    if (o.surfaceOp !== 'append') continue;
+    return { type: o.type, data: o.data, time: Number.isFinite(o.time) ? o.time : null, surfaceOp: o.surfaceOp };
+  }
+  return null;
+}
+
 // 路径面 re-export（调用方收敛到 session-log-store 的 DSH_HOME 感知路径）。
 export { sessionsRootPath, dshHome, locateSession };

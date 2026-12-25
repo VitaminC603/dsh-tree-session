@@ -11,7 +11,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { diagLog } from './diag.js';
-import { readSessionMessageEvents } from './message-io.js';
+import { readSessionMessageEvents, readSessionSystemHead } from './message-io.js';
 import { computeInheritCut, buildBranchTranscriptSeed } from './seed.js';
 import { resolveVersionBranch, buildVersionSeedEvents } from './branch-version.js';
 
@@ -64,9 +64,11 @@ export async function materializeNodeSession(opts = {}) {
 // 分支卡数据级继承：branching 节点物化时读源卡会话 transcript（cut 点前），
 // 构造合成生命周期 seed（lib/seed.js）随 agents.create 原子写入子会话 log
 // （meta.isSeeded + inheritedEventCount + parentSource，DSH 原生 fork 通道）。
+// seed 首事件带保护头帧（readSessionSystemHead 读源卡头；缺失→合成占位头，
+// 见 lib/seed.js 头注保护头补充）。
 // 源卡无会话/无 transcript/读取失败 → 降级为无 seed 物化（node.inheritSeed 不置位——
 // 注入/标题/蒸馏侧 collectRealTurns 据此不按 createdAt 滤继承段。readMessageEvents 可注入（测试用）。
-async function materializeNodeSessionInner({ store, agents, workspace, treeId, nodeId, agentPreset = 'tree', modelSelection = null, logger, readMessageEvents = readSessionMessageEvents, selectPreset = null } = {}) {
+async function materializeNodeSessionInner({ store, agents, workspace, treeId, nodeId, agentPreset = 'tree', modelSelection = null, logger, readMessageEvents = readSessionMessageEvents, readSystemHead = readSessionSystemHead, selectPreset = null } = {}) {
   if (!agents || typeof agents.create !== 'function') {
     throw new Error('agents 服务不可用，无法物化卡片会话');
   }
@@ -107,12 +109,19 @@ async function materializeNodeSessionInner({ store, agents, workspace, treeId, n
       try {
         const msgEvents = typeof readMessageEvents === 'function' ? readMessageEvents(srcNode.sessionId) : null;
         if (msgEvents && msgEvents.length) {
+          // 保护头读取（见 lib/seed.js 头注）：源卡首条 system/message
+          // append 帧。读取失败/缺失 → null → seed builder 合成占位头（headSource=
+          // 'synthetic' 时 warn，诊断纪律留痕）。
+          let headFrame = null;
+          if (typeof readSystemHead === 'function') {
+            try { headFrame = readSystemHead(srcNode.sessionId); } catch (e) { headFrame = null; }
+          }
           // 版本分叉：节点带 {branchingTurnIndex, branchingVersionIndex} → 解析回合/版本，
           // seed = 继承前缀 + 版本消息（buildVersionSeedEvents 交 buildBranchTranscriptSeed 包裹）。
           if (Number.isInteger(node.branchingTurnIndex) && Number.isInteger(node.branchingVersionIndex)) {
             const rv = resolveVersionBranch(msgEvents, node.branchingTurnIndex, node.branchingVersionIndex);
             if (rv.ok) {
-              seedInfo = buildBranchTranscriptSeed(buildVersionSeedEvents(msgEvents, rv.cutCount, rv.versionEvent), rv.cutCount + 1);
+              seedInfo = buildBranchTranscriptSeed(buildVersionSeedEvents(msgEvents, rv.cutCount, rv.versionEvent), rv.cutCount + 1, headFrame);
             } else {
               seedInfo = null;
               if (logger && typeof logger.warn === 'function') {
@@ -121,9 +130,14 @@ async function materializeNodeSessionInner({ store, agents, workspace, treeId, n
             }
           } else {
             const cut = computeInheritCut(msgEvents, node.branchingSourceMessageId);
-            seedInfo = buildBranchTranscriptSeed(msgEvents, cut);
+            seedInfo = buildBranchTranscriptSeed(msgEvents, cut, headFrame);
           }
-          if (seedInfo) seedSourceSessionId = srcNode.sessionId;
+          if (seedInfo) {
+            seedSourceSessionId = srcNode.sessionId;
+            if (seedInfo.headSource === 'synthetic' && logger && typeof logger.warn === 'function') {
+              logger.warn(`[dsh-tree-session] 源卡系统头帧不可读——seed 合成占位头帧（protected-head 读回要求）`);
+            }
+          }
           else seedInfo = null;
         }
       } catch (e) {

@@ -25,6 +25,15 @@
 //   命中 → inclusive 含该消息本身继承；
 //   未命中（陈旧 id）→ 全继承兜底；null/空=未解析默认（创建时源卡不可读）→
 //   继承到源卡最新（DSH 适配：物化时解析，与旧「START=全继承」默认行为一致）。
+// - 保护头补充：DSH session.v4 读回校验器强制「surface 首帧必须是
+//   system/message」（protected first surface head——dsh-session-persistence-jsonl
+//   worker foldSurface/restore 路径 "system/message requires a protected first surface
+//   head"；仅 surfaceOp=append 且 surface 长度 0 的 system/message 置 protectedHead）。
+//   以 user/message 起始的 seed → 首活 turn 核心追加系统提示词帧 → 读回必败
+//   （历史加载失败，实证 6 张分支卡全中）。对齐 buildForkSeed 语义：原生 fork
+//   全量拷贝源前缀（含头帧）；本 builder 前置头帧为合成 turn 1——headFrame
+//   （readSessionSystemHead 产物）有效 → 拷贝源卡头帧（坐标归一 1/1）；
+//   缺失/无效 → 合成占位头（调用方 warn，诊断纪律留痕）。
 // - 记忆注入块剥离：父卡 user 消息常带 meow-memory 注入（===== 长期记忆 =====…），
 //   属 harness 工件非对话内容，seed 剥离之（收口：逐块包 message-io 共享文本级
 //   实现，不再自有头/尾标记副本——格式变化只坏一处）。
@@ -62,6 +71,24 @@ export function messageEventId(e) {
   return null;
 }
 
+// —— 保护头（见文件头补充）——
+// 占位文本：源卡头帧不可读时合成最小头。DSH 校验器只查头帧结构/位置
+// （surface 首帧=system/message append），不查内容；占位文本仅作为系统消息
+// 出现在历史视图（诚实标注 + 诊断纪律留痕）。
+export const HEAD_PLACEHOLDER_TEXT = '[继承系统头 · 源卡头帧不可读]';
+
+// 头帧归一：拷贝源卡头帧 message（content 块/id/source 全保留——对齐
+// buildForkSeed 全前缀拷贝语义），仅把 turn/step 坐标归一为合成 turn 1/step 1
+// （与头包裹生命周期对齐）。无效（缺 message/content 数组）→ null → 调用方合成占位头。
+export function normalizeHeadMessage(headFrame) {
+  if (!headFrame || headFrame.type !== 'system/message') return null;
+  const d = headFrame.data;
+  if (!d || typeof d !== 'object') return null;
+  const msg = d.message;
+  if (!msg || typeof msg !== 'object' || !Array.isArray(msg.content)) return null;
+  return { ...d, turn: 1, step: 1, message: { ...msg, role: 'system' } };
+}
+
 // 继承 cut：返回应继承的消息条数。
 // START → 0（首条前分叉，不继承）；
 // null/空串 → 未解析默认 → 全继承（继承到源卡最新，DSH 适配）；
@@ -80,9 +107,10 @@ export function computeInheritCut(messageEvents, branchingSourceMessageId) {
 
 // 构造分支卡 transcript seed（合成生命周期包裹，见文件头调研依据）。
 // messageEvents: readSessionMessageEvents 产物（user/assistant 原始事件，append 型）；
-// cutCount: computeInheritCut 产物。返回 { seed, inheritedEventCount, stats } 或 null
-// （cut 内无可种消息——源会话空/全剥离后为空，调用方降级为无 seed 物化）。
-export function buildBranchTranscriptSeed(messageEvents, cutCount) {
+// cutCount: computeInheritCut 产物；headFrame: readSessionSystemHead 产物（保护头，
+// 可 null——null/无效 → 合成占位头）。返回 { seed, inheritedEventCount, stats, headSource }
+// 或 null（cut 内无可种消息——源会话空/全剥离后为空，调用方降级为无 seed 物化）。
+export function buildBranchTranscriptSeed(messageEvents, cutCount, headFrame = null) {
   const all = Array.isArray(messageEvents) ? messageEvents : [];
   const cut = Number.isFinite(cutCount) ? Math.max(0, Math.min(cutCount, all.length)) : all.length;
   const msgs = all.slice(0, cut);
@@ -104,6 +132,28 @@ export function buildBranchTranscriptSeed(messageEvents, cutCount) {
     push('turn/end', { turn, reason: { kind: 'completed' } }, t);
     turnOpen = false;
   };
+  // —— 保护头：合成 turn 1 整turn承载头帧（turn/start→step/start→system/message→
+  // step/end→turn/end），消息 turn 从 2 续起（见文件头保护头补充）。
+  // 头时间 = 源卡头帧时间（源日志最早，单调性成立）；不可判定 → 对齐首条可继承
+  // 消息时间；全无 → 构造基线（与 seedBase 同纪律，确定性）。
+  const normalizedHead = normalizeHeadMessage(headFrame);
+  const headSource = normalizedHead ? 'copied' : 'synthetic';
+  let headTime = headFrame && Number.isFinite(headFrame.time) ? headFrame.time : null;
+  if (headTime === null) {
+    const firstFinite = msgs.find((m) => m && Number.isFinite(m.time));
+    if (firstFinite) headTime = firstFinite.time;
+    else { if (seedBase === null) seedBase = Date.now(); headTime = seedBase; }
+  }
+  const headData = normalizedHead || {
+    turn: 1, step: 1,
+    message: { role: 'system', content: [{ type: 'text', text: HEAD_PLACEHOLDER_TEXT }] },
+  };
+  push('turn/start', { turn: 1 }, headTime);
+  push('step/start', { turn: 1, step: 1 }, headTime);
+  push('system/message', headData, headTime, { surfaceOp: 'append' });
+  push('step/end', { turn: 1, step: 1 }, headTime);
+  push('turn/end', { turn: 1, reason: { kind: 'completed' } }, headTime);
+  turn = 1; // 头占用 turn 1
   for (const m of msgs) {
     if (!m || (m.type !== 'user/message' && m.type !== 'assistant/message')) continue;
     // 缺 time 保持 null（readSessionMessageEvents 不再 Date.now() 回退）。
@@ -151,8 +201,10 @@ export function buildBranchTranscriptSeed(messageEvents, cutCount) {
     }
   }
   closeTurn();
-  if (!events.length) return null;
+  // 剥离后无消息 → null（调用方降级无 seed 物化；头帧随弃——仅有头无消息的
+  // seed 无继承语义）。头已前置 push，空判据用消息计数而非 events.length。
+  if (stats.users + stats.assistants === 0) return null;
   const lastTime = events[events.length - 1].time;
   push('session/end-seed', { inherited: true }, lastTime);
-  return { seed: events, inheritedEventCount: events.length - 1, stats };
+  return { seed: events, inheritedEventCount: events.length - 1, stats, headSource };
 }

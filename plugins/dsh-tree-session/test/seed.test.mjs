@@ -69,9 +69,28 @@ test('buildBranchTranscriptSeed: seed 记录 schema（seq 连续/生命周期包
   seed.forEach((e, i) => assert.equal(e.seq, i, `seq 连续 @${i}`));
   assert.equal(inheritedEventCount, seed.length - 1, 'inheritedEventCount = end-seed 标记索引');
   assert.deepEqual(stats, { users: 2, assistants: 2, skippedEmpty: 0 });
-  // 首事件 = turn/start{turn:1}
+  // 首事件 = turn/start{turn:1}（保护头包裹，头占 turn 1）
   assert.equal(seed[0].type, 'turn/start');
   assert.equal(seed[0].data.turn, 1);
+  // —— 保护头（DSH session.v4 读回：surface 首帧必须 system/message，见 seed.js 头注）——
+  assert.equal(built.headSource, 'synthetic', '未传 headFrame → 合成占位头');
+  assert.equal(seed[1].type, 'step/start');
+  assert.deepEqual(seed[1].data, { turn: 1, step: 1 });
+  const head = seed[2];
+  assert.equal(head.type, 'system/message');
+  assert.equal(head.surfaceOp, 'append', '头帧 surfaceOp=append（protectedHead 置位唯一路径）');
+  assert.equal(head.data.turn, 1);
+  assert.equal(head.data.step, 1);
+  assert.equal(head.data.message.role, 'system');
+  assert.ok(Array.isArray(head.data.message.content) && head.data.message.content.length >= 1);
+  assert.equal(seed[3].type, 'step/end');
+  assert.deepEqual(seed[3].data, { turn: 1, step: 1 });
+  assert.equal(seed[4].type, 'turn/end');
+  assert.deepEqual(seed[4].data.reason, { kind: 'completed' });
+  // 不变量：seed 的首个 SURFACE 帧 = system/message（读回校验器 protected-head 要求）
+  const SURFACE_TYPES = new Set(['system/message', 'user/message', 'developer/message', 'assistant/message', 'tool/result']);
+  const firstSurface = seed.find((e) => SURFACE_TYPES.has(e.type));
+  assert.equal(firstSurface.type, 'system/message', '首 surface 帧 = 系统头');
   // user 消息：data 原样（id/source 保留）+ surfaceOp append + time 保留
   const u1 = seed.find((e) => e.type === 'user/message' && e.data.id === 'u1');
   assert.ok(u1, 'user u1 入 seed');
@@ -83,26 +102,26 @@ test('buildBranchTranscriptSeed: seed 记录 schema（seq 连续/生命周期包
   const a1 = seed.find((e) => e.type === 'assistant/message' && e.data.message.id === 'a1');
   assert.ok(a1, 'assistant a1 入 seed');
   assert.deepEqual(a1.data.message.content, [{ type: 'text', text: 'r1' }], 'tool-call 块剥除');
-  assert.equal(a1.data.turn, 1);
-  assert.equal(a1.data.step, 1, '重编号为合成 step');
+  assert.equal(a1.data.turn, 2, '消息 turn 从 2 续起（头占 turn 1）');
+  assert.equal(a1.data.step, 1, 'step 重编号为合成 step');
   assert.equal(a1.surfaceOp, 'append');
   assert.equal(a1.time, 200);
   assert.deepEqual(a1.data.stream, [{ t: 'delta' }], 'stream 原样保留');
   const a2 = seed.find((e) => e.type === 'assistant/message' && e.data.message.id === 'a2');
-  assert.equal(a2.data.turn, 2, 'u2 开新 turn');
+  assert.equal(a2.data.turn, 3, 'u2 开新 turn（头占 turn 1）');
   assert.deepEqual(a2.data.usage, { inputTokens: 1, outputTokens: 2, totalTokens: 3 }, 'usage 保留');
-  // 生命周期闭合：每条 assistant 包 step/start+step/end；turn 以 turn/end{completed} 闭合
+  // 生命周期闭合：头+每条 assistant 各包 step/start+step/end（各 3）；turn 以 turn/end{completed} 闭合（3：头+2 消息 turn）
   const stepStarts = seed.filter((e) => e.type === 'step/start');
   const stepEnds = seed.filter((e) => e.type === 'step/end');
-  assert.equal(stepStarts.length, 2);
-  assert.equal(stepEnds.length, 2);
+  assert.equal(stepStarts.length, 3);
+  assert.equal(stepEnds.length, 3);
   stepStarts.forEach((s) => {
     const end = seed[s.seq + 2];
     assert.equal(end.type, 'step/end');
     assert.deepEqual(end.data, s.data, 'step/end 与 step/start 同坐标');
   });
   const turnEnds = seed.filter((e) => e.type === 'turn/end');
-  assert.equal(turnEnds.length, 2);
+  assert.equal(turnEnds.length, 3);
   turnEnds.forEach((t) => assert.deepEqual(t.data.reason, { kind: 'completed' }));
   // 尾事件 = session/end-seed {inherited:true}
   const last = seed[seed.length - 1];
@@ -118,6 +137,57 @@ test('buildBranchTranscriptSeed: seed 记录 schema（seq 连续/生命周期包
       assert.equal(seed[i + 1].type, 'step/end', 'assistant 后紧跟 step/end');
     }
   }
+});
+
+test('buildBranchTranscriptSeed: 保护头——源卡头帧拷贝/缺失合成/无效降级/空 transcript 仍 null', () => {
+  const headFrame = {
+    type: 'system/message',
+    time: 50,
+    surfaceOp: 'append',
+    data: {
+      turn: 1, step: 1,
+      message: {
+        role: 'system',
+        content: [{ type: 'text', text: 'You are an AI agent powered by DSH.' }, { type: 'text', text: 'head block 2' }],
+        source: { kind: 'system' },
+      },
+    },
+  };
+  const msgs = [userEv('u1', 'q1', 100), asstEv('a1', [{ type: 'text', text: 'r1' }], 200)];
+  // 头帧拷贝：content 块原样保留、message.source 保留、坐标归一、headSource=copied
+  const built = buildBranchTranscriptSeed(msgs, 2, headFrame);
+  assert.equal(built.headSource, 'copied');
+  const sys = built.seed.find((e) => e.type === 'system/message');
+  assert.deepEqual(sys.data.message.content, headFrame.data.message.content, '头 content 块原样拷贝');
+  assert.deepEqual(sys.data.message.source, { kind: 'system' }, '头 message.source 保留');
+  assert.equal(sys.data.turn, 1);
+  assert.equal(sys.data.step, 1);
+  assert.equal(sys.surfaceOp, 'append');
+  assert.equal(sys.time, 50, '头时间=源卡头帧时间');
+  assert.equal(built.seed[0].type, 'turn/start');
+  assert.equal(built.seed[0].data.turn, 1);
+  // 消息 turn 从 2 续起
+  const u1 = built.seed.find((e) => e.type === 'user/message');
+  assert.equal(built.seed[u1.seq - 1].type, 'turn/start');
+  assert.equal(built.seed[u1.seq - 1].data.turn, 2, '首条消息 turn=2');
+  // headFrame 缺失 → 合成占位头
+  const built2 = buildBranchTranscriptSeed(msgs, 2, null);
+  assert.equal(built2.headSource, 'synthetic');
+  const sys2 = built2.seed.find((e) => e.type === 'system/message');
+  assert.ok(sys2.data.message.content[0].text.includes('继承系统头'), '合成头占位文本');
+  assert.equal(sys2.surfaceOp, 'append');
+  // 无效 headFrame（缺 message.content 数组）→ 合成
+  const built3 = buildBranchTranscriptSeed(msgs, 2, { type: 'system/message', time: 50, surfaceOp: 'append', data: { message: {} } });
+  assert.equal(built3.headSource, 'synthetic');
+  // 头时间不可判定 → 对齐首条消息时间（单调）
+  const built4 = buildBranchTranscriptSeed(msgs, 2, { type: 'system/message', time: null, surfaceOp: 'append', data: headFrame.data });
+  assert.equal(built4.headSource, 'copied');
+  const sys4 = built4.seed.find((e) => e.type === 'system/message');
+  assert.equal(sys4.time, 100, '头时间 null → 对齐首条消息时间');
+  // 空 transcript → 仍 null（头不救场；头随弃）
+  assert.equal(buildBranchTranscriptSeed([], 0, headFrame), null);
+  assert.equal(buildBranchTranscriptSeed(msgs, 0, headFrame), null);
+  assert.equal(buildBranchTranscriptSeed(null, null, headFrame), null);
 });
 
 test('buildBranchTranscriptSeed: 剥离逻辑（tool-only 消息跳过/记忆注入块剥离）', () => {
@@ -166,7 +236,7 @@ test('materializeNodeSession: branching 节点带 seed 物化（原生 fork 通�
     const readMsgEvents = (sid) => (sid === 'sess-src' ? msgs : null);
     //  START 对齐后：默认全继承 = null（未解析默认）；START 语义已改为不继承（见下方专测）。
     const br = store.addNode(ws, 't-seed', { parentId: null, branchingSourceId: rootId, branchingSourceMessageId: null, title: '分支卡' });
-    const id1 = await materializeNodeSession({ store, agents, workspace: ws, treeId: 't-seed', nodeId: br.id, readMessageEvents: readMsgEvents });
+    const id1 = await materializeNodeSession({ store, agents, workspace: ws, treeId: 't-seed', nodeId: br.id, readMessageEvents: readMsgEvents, readSystemHead: () => null });
     assert.match(id1, /^session-/);
     assert.equal(created.length, 1);
     const opts = created[0];
@@ -197,12 +267,12 @@ test('materializeNodeSession: START 对齐——START=不继承无 seed；命中
     const readMsgEvents = (sid) => (sid === 'sess-src-align' ? msgs : null);
     // START=首条前分叉 → 继承 0 条 → seed null → 降级无 seed（不打 inheritSeed）
     const brStart = store.addNode(ws, 't-seed-align', { parentId: null, branchingSourceId: rootId, branchingSourceMessageId: 'START', title: '分支卡START' });
-    await materializeNodeSession({ store, agents, workspace: ws, treeId: 't-seed-align', nodeId: brStart.id, readMessageEvents: readMsgEvents });
+    await materializeNodeSession({ store, agents, workspace: ws, treeId: 't-seed-align', nodeId: brStart.id, readMessageEvents: readMsgEvents, readSystemHead: () => null });
     assert.equal(created[0].seed, undefined, 'START → 不继承 → 无 seed');
     assert.equal(store.getNode(ws, 't-seed-align', brStart.id).inheritSeed, undefined);
     // 命中 u1（inclusive）→ seed 含 u1 本身、不含后续 a1
     const brHit = store.addNode(ws, 't-seed-align', { parentId: null, branchingSourceId: rootId, branchingSourceMessageId: 'u1', title: '分支卡命中' });
-    await materializeNodeSession({ store, agents, workspace: ws, treeId: 't-seed-align', nodeId: brHit.id, readMessageEvents: readMsgEvents });
+    await materializeNodeSession({ store, agents, workspace: ws, treeId: 't-seed-align', nodeId: brHit.id, readMessageEvents: readMsgEvents, readSystemHead: () => null });
     assert.ok(created[1].seed, '命中 → 有 seed');
     const j = JSON.stringify(created[1].seed);
     assert.ok(j.includes('q1'), 'inclusive：u1（q1）本身继承');
@@ -238,6 +308,39 @@ test('materializeNodeSession: seed 降级路径（源未绑定/源无 transcript
     });
     assert.equal(created[2].seed, undefined, '读取异常 → 无 seed');
     assert.ok(warns.some((w) => /seed 构造失败/.test(w)), '异常记 warn');
+  } finally { fs.rmSync(ws, { recursive: true, force: true }); }
+});
+
+test('materializeNodeSession: 保护头接线——readSystemHead 产物入 seed；读取抛错 → 合成头+warn', async () => {
+  const ws = tmp();
+  try {
+    store.initTree(ws, 't-seed-head', { sessionId: 'sess-hq' });
+    const rootId = store.loadTree(ws, 't-seed-head').root;
+    const msgs = [userEv('u1', 'q1', 100)];
+    const created = [];
+    const agents = { create: async (opts) => { created.push(opts); return { agent: { id: opts.sessionId } }; } };
+    const headFrame = { type: 'system/message', time: 50, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'system', content: [{ type: 'text', text: 'HEAD-MARKER' }] } } };
+    const br = store.addNode(ws, 't-seed-head', { parentId: null, branchingSourceId: rootId, branchingSourceMessageId: null, title: '分支卡' });
+    const warns = [];
+    await materializeNodeSession({
+      store, agents, workspace: ws, treeId: 't-seed-head', nodeId: br.id,
+      readMessageEvents: () => msgs, readSystemHead: () => headFrame,
+      logger: { warn: (m) => warns.push(m), info: () => {} },
+    });
+    assert.ok(JSON.stringify(created[0].seed).includes('HEAD-MARKER'), '头帧入 seed');
+    assert.equal(warns.length, 0, 'copied 头不 warn');
+    // 头读取抛错 → 合成头 + warn，seed 仍产出（不因头失败降级）
+    store.initTree(ws, 't-seed-head2', { sessionId: 'sess-hq2' });
+    const rootId2 = store.loadTree(ws, 't-seed-head2').root;
+    const br2 = store.addNode(ws, 't-seed-head2', { parentId: null, branchingSourceId: rootId2, branchingSourceMessageId: null, title: '分支卡2' });
+    const warns2 = [];
+    await materializeNodeSession({
+      store, agents, workspace: ws, treeId: 't-seed-head2', nodeId: br2.id,
+      readMessageEvents: () => msgs, readSystemHead: () => { throw new Error('head read boom'); },
+      logger: { warn: (m) => warns2.push(m), info: () => {} },
+    });
+    assert.ok(created[1].seed, '头读取异常 → seed 仍产出（合成头）');
+    assert.ok(warns2.some((w) => /系统头帧不可读/.test(w)), '合成头 warn');
   } finally { fs.rmSync(ws, { recursive: true, force: true }); }
 });
 
