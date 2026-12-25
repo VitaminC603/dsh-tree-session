@@ -2,7 +2,7 @@
 
 > **本文件是本包唯一权威安装指引，完全自包含**：不依赖任何外部文档、仓库或历史。
 > 只拿到本发布包目录的 agent，仅凭本文件即可完成两份交付物的安装、验证与回滚。
-> 内容：插件 v0.18.4 源码快照 + dsh-term-patch 补丁配方。
+> 内容：插件 v0.18.5 源码快照 + dsh-term-patch 补丁配方。
 
 ---
 
@@ -22,13 +22,13 @@
 | 项 | 值 |
 | --- | --- |
 | DSH 版本 | DeepSeek Harness **0.3.0-rc.4**（win-x64）——dsh-term-patch 补丁基线 |
-| 插件版本 | **v0.18.4**（源码快照；打包时在插件仓库实测 **383 测试全绿**——快照不带 node_modules，跑测试的前置见 §3 第 6 步） |
+| 插件版本 | **v0.18.5**（源码快照；打包时在插件仓库实测 **385 测试全绿**——快照不带 node_modules，跑测试的前置见 §3 第 6 步） |
 | 补丁基线 ORIG_SHA | `79a7d771fc166c37a5a5c2b0af7943781982d621a6e0b2fbcfb53c4a23865f4b`（pristine ui-primitives client.js，1,653,642 B） |
 | 补丁产物 PATCHED_SHA | `2d1b53bbbcdb6ad2c4ebf2a2dfa64d037788ee01c39e08bfdc1f762495dc4cde`（beauty 产物，2,098,864 B） |
 | 补丁目标文件 | `app.asar` 内 `dsh/node_modules/@deepseek-ai/dsh-client-ui-primitives/lib/client.js`（markdown 渲染 bundle） |
 | Node | 脚本只用 `node:` 内建模块，任意现代 Node（≥18）可跑 |
 
-**插件结构速览**（便于安装后排查；完整组成表见包内 README.md）：`lib/index.js` host 注册入口（root 级）+ `lib/tools-plugin.js` 预设栈工具入口（双入口，两次独立 apply）；`lib/store.js` 树存储（mutateTree 唯一写入口）；`lib/tools.js` 四树工具；`lib/sessions.js` 节点会话物化（per-node 在飞 map 防竞态）；`lib/sideask.js` 旁问管线；`lib/distill.js`/`lib/digest.js`/`lib/tree-memory.js`/`lib/project-memory.js` 蒸馏产物族（记忆函数自带 per-tree 互斥链）；`lib/auto-context.js` 回合流水线（经树级作业队列）；`lib/diag.js` 落盘诊断（tree-diag.log，>1MB 轮转）；`lib/tree-config.js` 配置单源；`lib/term-patch.js` 补丁探针（双模判定，见包内 README）；`client.js` 客户端 UI 构建产物（源=`client/src/` 30 个 ESM 模块，构建=`tools/build-client.mjs`——**快照内源码与产物同步，无需构建即可装载**；改源码才需重建，重建需自行安装 esbuild）；`cordis.patch.yml` 包内预设注册（tree 预设 + 工具栈 + root 级 tree-session 配置行，随包生效不用手改）；`test/` 383 单测。
+**插件结构速览**（便于安装后排查；完整组成表见包内 README.md）：`lib/index.js` host 注册入口（root 级）+ `lib/tools-plugin.js` 预设栈工具入口（双入口，两次独立 apply）；`lib/store.js` 树存储（mutateTree 唯一写入口）；`lib/tools.js` 四树工具；`lib/sessions.js` 节点会话物化（per-node 在飞 map 防竞态）；`lib/sideask.js` 旁问管线；`lib/distill.js`/`lib/digest.js`/`lib/tree-memory.js`/`lib/project-memory.js` 蒸馏产物族（记忆函数自带 per-tree 互斥链）；`lib/auto-context.js` 回合流水线（经树级作业队列）；`lib/diag.js` 落盘诊断（tree-diag.log，>1MB 轮转）；`lib/tree-config.js` 配置单源；`lib/term-patch.js` 补丁探针（双模判定，见包内 README）；`client.js` 客户端 UI 构建产物（源=`client/src/` 30 个 ESM 模块，构建=`tools/build-client.mjs`——**快照内源码与产物同步，无需构建即可装载**；改源码才需重建，重建需自行安装 esbuild）；`cordis.patch.yml` 包内预设注册（tree 预设 + 工具栈 + root 级 tree-session 配置行，随包生效不用手改）；`test/` 385 单测。
 
 ---
 
@@ -39,7 +39,7 @@ dsh-tree-session/                        ← 发布包根（= 仓库根）
 ├── INSTALL.md                              ← 本文件
 ├── README.md                               ← 顶层简读
 ├── LICENSE                                 ← MIT
-├── plugins/dsh-tree-session/                插件源码快照 v0.18.4（无 .git、无 node_modules）
+├── plugins/dsh-tree-session/                插件源码快照 v0.18.5（无 .git、无 node_modules）
 │   ├── lib/  client.js  client/src/  test/  tools/
 │   ├── cordis.patch.yml  package.json  README.md  .gitignore  LICENSE
 │   └── locale/  icon.svg  assets/
@@ -92,7 +92,7 @@ dsh-tree-session/                        ← 发布包根（= 仓库根）
    - 右栏出现「想法树」tab；
    - 树会话内 `tree_*` 工具可见（可用 `cordis_inspect` 的 Tool.listTools 查；工具清单应为 tree_read/tree_consult/tree_lookup_history/tree_digest 四件）；
    - 设置界面出现「想法树」条目（认知画像 / 旁问强度等）。
-6. **测试（可选）**：快照不带 node_modules——先在插件目录装依赖（`npm install` 或 `pnpm install`；至少需 peerDep `@deepseek-ai/schemastery ^3.18.1` 及其传递依赖），再在插件目录内 `node --test test/` → 期望 **383 pass**（打包时实测值）。运行期 peerDep 由 DSH host 提供。
+6. **测试（可选）**：快照不带 node_modules——先在插件目录装依赖（`npm install` 或 `pnpm install`；至少需 peerDep `@deepseek-ai/schemastery ^3.18.1` 及其传递依赖），再在插件目录内 `node --test test/` → 期望 **385 pass**（打包时实测值）。运行期 peerDep 由 DSH host 提供。
 
 ---
 
@@ -214,7 +214,7 @@ DSH 升级后 bundle 变了（sha ≠ ORIG_SHA 且 ≠ PATCHED_SHA）时，`term
 
 ## 6. 装完总验收清单
 
-1. `node --test test/`（插件目录，依赖已装）→ **383 pass**；
+1. `node --test test/`（插件目录，依赖已装）→ **385 pass**；
 2. DSH 重启后：模式下拉有树状思考 / 右栏想法树 tab / 树会话有四件 tree_* 工具 / 设置有想法树条目；
 3. dsh-term-patch：verify 门 chat/conv hash 与备份一致、primitives = PATCHED_SHA（`2d1b53bb…`）；
 4. 活体：`@@词@@` 渲染虚线下划线链接且点击起旁问小窗；侧栏树根行有树环图标；树面板节点/连线正常；
@@ -244,7 +244,7 @@ DSH 升级后 bundle 变了（sha ≠ ORIG_SHA 且 ≠ PATCHED_SHA）时，`term
 ## 8. 回滚汇总
 
 - **插件**：从 profile `package.json` 删依赖与 bundles 条目、删 cordis.patch.yml 入口 → `pnpm install` → 重启 app。源码目录删除与否无副作用。（树数据在 `<工作区>/.dsh-trees/`，插件卸载不触碰；要清树数据需用户明确决定。）
-- **版本更换/回退**：本包只带 v0.18.4 快照。需要其它版本时，先按上一条卸载，再取对应版本快照按 §3 同法安装。
+- **版本更换/回退**：本包只带 v0.18.5 快照。需要其它版本时，先按上一条卸载，再取对应版本快照按 §3 同法安装。
 - **dsh-term-patch 补丁**：`node term-patch-rollback.cjs`（恢复 `app.asar.pre-term-patch` 备份；unpacked 补丁文件留着无害）→ 重启 app。
 
 ---

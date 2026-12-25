@@ -36,7 +36,7 @@
   // client/src/constants.js
   var PANEL_KEY = "thought-tree";
   var PANEL_LABEL = "想法树";
-  var VERSION = "0.18.4";
+  var VERSION = "0.18.5";
 
   // client/src/rpc.js
   function makeRpcCaller(connection) {

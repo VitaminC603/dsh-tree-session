@@ -3,5 +3,5 @@
 
     const PANEL_KEY = 'thought-tree';
     const PANEL_LABEL = '想法树';
-const VERSION = '0.18.4';
+const VERSION = '0.18.5';
 export { PANEL_KEY, PANEL_LABEL, VERSION };
