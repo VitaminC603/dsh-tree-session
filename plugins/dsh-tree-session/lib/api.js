@@ -263,36 +263,75 @@ function sessionExistsOnDisk(sessionId) {
 }
 
 // agents.create 出来的会话不自动进 workspace 账户登记（侧栏不可见、openSession 解析不到落 hero）。
-// 真 API = workspaceController.insertSessionBefore({workspaceId, sessionId})（Remote 方法，host 服务实例直调）。
-// workspaceId 经 workspaceRegistry.list() 按 path 反查。幂等容错：已登记/失败只 warn。
+// 登记面随 DSH 版本漂移（rc.4 实证）：attachSession/insertSessionBefore/unarchiveSession
+// 均为 workspace 实体方法（insertSessionBefore 位置参数 (sessionId, beforeSessionId)）；
+// controller 对象参数形态 {workspaceId, sessionId} 不在实体面提供。
+// 实体解析弃精确 path 匹配（本环境不可见字符漂移致 ===/resolveByPath 漏配，实证 no-ws-match），
+// 改 registry.list()/controller.list() 宽松路径匹配。机制顺序：entity.attachSession →
+// entity.insertSessionBefore(sid, null) → controller 参数形态 → unarchiveSession+attach 兜底。
+// 幂等容错：已登记/失败只 warn；失败原因全进 reason（诊断纪律留痕）。
 async function attachSessionToWorkspace(ctx, workspace, sessionId, logger) {
   const registry = resolveRegistry(ctx);
   let controller;
   try { controller = ctx.get('workspaceController'); } catch { controller = undefined; }
-  // 机制1：workspaceController.insertSessionBefore（workspaceId 经 registry.list 按 path 反查）。
+  const attempts = [];
+  const norm = (s) => String(s || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  const target = norm(workspace);
+  const entities = [];
   try {
-    if (controller && typeof controller.insertSessionBefore === 'function') {
-      const list = registry && typeof registry.list === 'function' ? await registry.list() : [];
-      const ws = (list || []).find((w) => w && w.path === workspace);
-      if (ws && ws.id) {
-        await controller.insertSessionBefore({ workspaceId: ws.id, sessionId });
-        return { ok: true, via: 'insertSessionBefore' };
-      }
+    if (registry && typeof registry.list === 'function') {
+      const list = await registry.list();
+      for (const w of list || []) if (w && typeof w === 'object') entities.push(w);
     }
-  } catch (e) {
-    if (logger && typeof logger.warn === 'function') logger.warn(`[dsh-tree-session] insertSessionBefore 失败（${sessionId}）：${String((e && e.message) || e)}`);
+  } catch (e) { attempts.push('registry.list threw: ' + String((e && e.message) || e)); }
+  if (!entities.length && controller && typeof controller.list === 'function') {
+    try {
+      for (const w of (await controller.list()) || []) if (w && typeof w === 'object') entities.push(w);
+    } catch (e) { attempts.push('controller.list threw: ' + String((e && e.message) || e)); }
   }
-  // 机制2兜底：registry.resolveByPath → ws.attachSession。
-  try {
-    const ws = registry && typeof registry.resolveByPath === 'function' ? await registry.resolveByPath(workspace) : undefined;
-    if (ws && typeof ws.attachSession === 'function') {
+  // 宽松路径匹配：双向 includes（大小写/分隔符/尾斜杠归一后），抗不可见字符漂移。
+  const ws = entities.find((w) => {
+    const p = norm(w && w.path);
+    if (!p || !target) return false;
+    return p === target || p.includes(target) || target.includes(p);
+  });
+  if (!ws) {
+    const reason = 'no-ws-match:' + attempts.join(';') + ':entities=' + entities.length;
+    if (logger && typeof logger.warn === 'function') logger.warn(`[dsh-tree-session] 卡片会话 ${sessionId} 挂载工作区失败：${reason}`);
+    return { ok: false, reason };
+  }
+  // 机制1：entity.attachSession（session controller 自身登记路径用同方法）。
+  if (typeof ws.attachSession === 'function') {
+    try {
       await ws.attachSession(sessionId);
-      return { ok: true, via: 'ws.attachSession' };
+      return { ok: true, via: 'ws.attachSession', attempts };
+    } catch (e) { attempts.push('ws.attachSession threw: ' + String((e && e.message) || e)); }
+  } else attempts.push('ws.attachSession missing');
+  // 机制2：entity.insertSessionBefore(sessionId, beforeSessionId)（rc.4 位置参数形态）。
+  if (typeof ws.insertSessionBefore === 'function') {
+    try {
+      await ws.insertSessionBefore(sessionId, null);
+      return { ok: true, via: 'entity.insertSessionBefore', attempts };
+    } catch (e) { attempts.push('entity.insertSessionBefore threw: ' + String((e && e.message) || e)); }
+  } else attempts.push('entity.insertSessionBefore missing');
+  // 机制3：controller.insertSessionBefore({workspaceId, sessionId}) 对象参数形态（兼容保留）。
+  if (controller && typeof controller.insertSessionBefore === 'function' && ws.id) {
+    try {
+      await controller.insertSessionBefore({ workspaceId: ws.id, sessionId });
+      return { ok: true, via: 'controller.insertSessionBefore', attempts };
+    } catch (e) { attempts.push('controller.insertSessionBefore threw: ' + String((e && e.message) || e)); }
+  } else attempts.push('controller.insertSessionBefore missing');
+  // 机制4：unarchive 兜底（若该会话曾被归档，先解档再 attach）。
+  if (typeof ws.unarchiveSession === 'function') {
+    try { await ws.unarchiveSession(sessionId); attempts.push('unarchive ok'); } catch (e) { attempts.push('unarchive threw: ' + String((e && e.message) || e)); }
+    if (typeof ws.attachSession === 'function') {
+      try {
+        await ws.attachSession(sessionId);
+        return { ok: true, via: 'ws.unarchive+attach', attempts };
+      } catch (e) { attempts.push('unarchive+attach threw: ' + String((e && e.message) || e)); }
     }
-  } catch (e) {
-    if (logger && typeof logger.warn === 'function') logger.warn(`[dsh-tree-session] ws.attachSession 失败（${sessionId}）：${String((e && e.message) || e)}`);
-  }
-  const reason = !controller ? 'no-workspaceController' : (!registry ? 'no-registry' : 'no-ws-match');
+  } else attempts.push('ws.unarchiveSession missing');
+  const reason = 'attach-failed:' + attempts.join(';');
   if (logger && typeof logger.warn === 'function') logger.warn(`[dsh-tree-session] 卡片会话 ${sessionId} 挂载工作区失败：${reason}`);
   return { ok: false, reason };
 }

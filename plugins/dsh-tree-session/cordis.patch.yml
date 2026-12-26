@@ -15,7 +15,9 @@
 #   profile patch 覆写行全联动此处）。config 不挂预设栈嵌套行 'tree-tools'——嵌套行非
 #   组合项，configEditor.entries()/settings 写入按 entry id 匹配永不命中（保存静默失效）。
 # 新建树仅限树状思考模式会话（面板「新建树」按钮/new-tree 端点不提供；建树归注入面）。
-# 预设栈另定义树模式的通用能力边界（受限：仅文件读写/搜索，无 bash/web/office）与行为提示词。
+# 预设栈能力边界：与官方 standard 预设对齐补全（指令链/技能/shell/web/office/作业/定时/
+# goal/计划/compaction/委派/提问/待办/取证/交付/插件管理全入栈）——树会话可能在总结卡片
+# 做开发工作流，能力面不得缺项；仅余 plugin-market 一项差异（standard 亦禁用，中性）。
 - insert:
     - id: preset-tree
       name: '@deepseek-ai/dsh-agent-preset'
@@ -59,6 +61,127 @@
           # tools 侧消费经 settings describe live 读，见 lib/tools-plugin.js）。
           - id: tree-tools
             name: 'dsh-tree-session/tools'
+          # /compact 与 compaction 服务：web-app 已禁用 root 级 compaction 行（compaction
+          # 后端归预设所有权），官方预设各自栈内带 compaction 组；树预设缺该组 →
+          # 树会话 /compact 不可解析。本组与官方 standard 预设的 compaction 组同构：
+          # compaction-basic 供给服务、command-compact 消费、tool-result-pruner 预裁剪
+          # 超大工具结果；isolate 把供给方与消费方圈进同一 realm（否则消费方解析到
+          # Host realm 而 root 行已禁用 → 激活失败、挂载被拒）。
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          # ── 能力面对齐 standard 预设（树会话可能在总结卡片做开发工作流，能力面不得缺项；
+          # 边界声明见文件头注）──
+          # AGENTS.md 指令链（用户全局链 + 项目链；maxBytes 为必填键）
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          # shell（平台条件互斥，同官方行形态）
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          # 技能系统：不带 customSkillDirs——standard 的 !!js 解析表达式从 link 包位置
+          # 解析不到 @deepseek-ai/dsh-agent-preset（实测 MODULE_NOT_FOUND），拷贝会炸整个
+          # 预设；dsh-doc 因此不入树栈，bundle/用户/工作区技能照常可见。
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+          - id: planning
+            name: cordis:group
+            group: true
+            isolate:
+              planMode: true
+            config:
+              - id: plan-mode
+                name: '@deepseek-ai/dsh-plan-mode'
+                config:
+                  section: |
+                    You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.
+
+                    Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.
+
+                    The tool catalog stays the same across modes for request-cache stability. These plan-mode rules override any later tool description or guidance that suggests using mutation tools; those tools remain listed to keep the tool catalog unchanged. Do not use todo_write to track this planning phase: it tracks implementation after an approved plan, while the plan itself belongs in exit_plan_mode.
+
+                    Resolve discoverable facts by inspection. Use ask_user_question only for user-owned choices or material ambiguity that inspection cannot answer. Do not ask the user where code lives or how current behavior works when you can find out.
+
+                    Make the plan decision-complete: state the goal and success criteria; group implementation changes by subsystem; identify public API, schema, and data-flow changes; cover edge cases, failure modes, tests, verification criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another engineer can implement it without making design decisions.
+
+                    When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask "should I proceed?" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.
+          - id: delegation
+            name: cordis:group
+            group: true
+            isolate:
+              workflowEngine: true
+            config:
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+                config:
+                  interrupt: false
+              - id: tool-subagent
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: subagent
+                  modelSelection: true
+                  modelDiscovery: true
+              - id: tool-subagent-fork
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: fork
+                  toolName: subagent_fork
+              - id: workflow-ptc
+                name: '@deepseek-ai/dsh-workflow-ptc'
+                config:
+                  provider: spawn
+              - id: tool-workflow
+                name: '@deepseek-ai/dsh-tool-workflow'
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+          - id: tool-plugin-manager
+            name: '@deepseek-ai/dsh-plugin-manager/tools'
+            disabled: !!js "!ctx.get('profileContext')"
     # root 级行：client 半边随 boot 组合图进 webview realm
     # （面板/tab 注册）；host 侧效应（数据 API/注入节/命令/治理）经 apply 全局注册。
     # config 之家=本行——可寻址组合项（settings ns / configEditor.edit / profile patch

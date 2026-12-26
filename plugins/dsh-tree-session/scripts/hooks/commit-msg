@@ -1,0 +1,38 @@
+#!/bin/sh
+# 契约门：① conventional commits（单 type、subject ≤72 字符）② cp: 检查点行。
+# 反假门：两门都能失败；GATE_OVERRIDE=1 应急放行（须在 commit body 写一行理由）。
+# cp: 行 = 一行检查点增量（三栏：做了什么→证据 | 下一步 | 风险；确无可记写 cp:none）。
+MSG="$1"
+SUBJECT=$(head -n 1 "$MSG")
+
+if [ "$GATE_OVERRIDE" = "1" ]; then
+  echo "[commit-msg] 契约门应急放行——须在 commit body 写一行理由"
+  exit 0
+fi
+
+# ① conventional commits：type(optional scope)!: description
+if ! printf '%s' "$SUBJECT" | grep -qE '^(feat|fix|refactor|perf|test|chore|docs|build|ci|style|revert)(\([^)]*\))?!?: .+'; then
+  echo "[commit-msg] 拦下：subject 须为 conventional commits：type(scope): 描述"
+  echo "  type ∈ feat|fix|refactor|perf|test|chore|docs|build|ci|style|revert（单 type）"
+  echo "  例：feat(gates): 加提交质量门"
+  exit 1
+fi
+
+# subject 长度 ≤72 字符（按 Unicode 码点计；无 node 时退化为 wc -m，偏保守）
+if command -v node >/dev/null 2>&1; then
+  LEN=$(node -e "process.stdout.write(String([...process.argv[1]].length))" "$SUBJECT")
+else
+  LEN=$(printf '%s' "$SUBJECT" | wc -m)
+fi
+if [ "$LEN" -gt 72 ]; then
+  echo "[commit-msg] 拦下：subject $LEN 字符，超过 72 上限——拆短或把细节移入 body"
+  exit 1
+fi
+
+# ② cp: 检查点行（三仓拓扑跨仓做不了文件 hook，用提交消息契约代替）
+if ! grep -qE '^cp:' "$MSG"; then
+  echo "[commit-msg] 拦下：消息缺 cp: 行（一行检查点增量）。"
+  echo "  原料：到工作区根仓跑 scripts/checkpoint-draft 生成草稿，编辑成三栏各一行。"
+  echo "  确无可记写 cp:none"
+  exit 1
+fi

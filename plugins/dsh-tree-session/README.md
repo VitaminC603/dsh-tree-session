@@ -47,7 +47,7 @@ conversation fence 层正常渲染）。persona 前导删「@术语点击」（�
 | `lib/session.js` | 会话集成：renderInjectedContext（模型上下文唯一构造面）+ renderTreeStatusText（/tree 命令人读摘要）+ systemPrompt 节注册（turnFreezeCache 实例作用域）；tree-mode 节经 configManager.getConfig() 热应用 |
 | `lib/tools.js` | 4 个树专属工具的 schema + execute（`buildTools()`；写工具栈未提供；search 走 tree.order） |
 | `lib/index.js` | host 插件 `apply(ctx)`：注册树工具/数据 API/注入节/命令/治理 + 作业队列 + 级联扫（安全化）+ 配置单源管理器 + boot repairTree 治愈持久化 |
-| `cordis.patch.yml` | 注册 agent 预设 `id=tree`（树状模式）：受限工具栈 + 树生长归用户 persona（决策流程） |
+| `cordis.patch.yml` | 注册 agent 预设 `id=tree`（树状模式）：能力面对齐 standard 预设 + 树生长归用户 persona（决策流程） |
 | `package.json` | bundle manifest（`dsh.bundle.patch`） |
 | `client.js` | **构建产物**（GENERATED——勿手改）：`client/src/` 经 `tools/build-client.mjs` 打成单文件；DSH 加载入口（外壳 `window.__ModuleLoader__.load`，package.json `./client` 导出）。改源码后必须重新构建 |
 | `client/src/` | client 侧真实 ESM 源码模块（仓库内唯一手工编辑面，30 文件、单向依赖无环；结构图见「构建说明」） |
@@ -158,8 +158,10 @@ client-terms / sideask-process / switch-smooth / tree-vis）直接 import `clien
 
 ## 树状模式（preset id=`tree`）
 
-受限工具栈：`tool-fs`(applyPatch:false) + `tool-fs-search` + `time-context` + 树工具 + persona；
-**无 bash / web / office**（"限制其能力"）。persona = 通用 host 语义：
+能力面与官方 standard 预设对齐（树会话可能在总结卡片做开发工作流，能力面不得缺项）：指令链 /
+shell / web / office / 作业 / 定时 / 技能 / goal / 计划 / compaction 三件 / 委派 / 提问 / 待办 /
+取证 / 交付 / 插件管理全入栈，另有树工具与 persona；仅余 plugin-market 一项中性差异（standard
+亦禁用）。persona = 通用 host 语义：
 决策流程（普通问题→自答；复杂→tree_consult 转 analyst）+ 树的语义（生长归用户——AI 不建卡不写树，
 需建卡时引导用户去面板/旁问）+ 回答格式（LaTeX 公式/化学适配）/分步回答两节。
 

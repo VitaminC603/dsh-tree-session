@@ -1,0 +1,26 @@
+#!/bin/sh
+# 质量门 + 规模门（原子提交门的机械半）。
+# 反假门：两门都能失败；GATE_OVERRIDE=1 应急放行（须在 commit body 写一行理由）。
+# 本门抓不住的反例：半截修复、批量正则误伤、顺手重构——那些靠任务书与「一 commit 一事」纪律。
+set -e
+REPO=$(git rev-parse --show-toplevel)
+
+# 1) 规模门（先跑，快失败）：staged diff ≤400 行且 ≤20 文件
+FILES=$(git diff --cached --name-only | wc -l)
+LINES=$(git diff --cached --numstat | awk '{s+=$1+$2} END {print s+0}')
+if [ "$FILES" -gt 20 ] || [ "$LINES" -gt 400 ]; then
+  if [ "$GATE_OVERRIDE" = "1" ]; then
+    echo "[pre-commit] 规模门超限（$LINES 行 / $FILES 文件）已应急放行——须在 commit body 写一行理由"
+  else
+    echo "[pre-commit] 拦下：staged $LINES 行 / $FILES 文件，超出门限（≤400 行且 ≤20 文件）。"
+    echo "  拆 commit；或 GATE_OVERRIDE=1 应急（body 写理由）。"
+    exit 1
+  fi
+fi
+
+# 2) 质量门：check.sh 退出码 = 判定
+if [ -x "$REPO/scripts/check.sh" ]; then
+  "$REPO/scripts/check.sh" || { echo "[pre-commit] 拦下：check.sh 未通过"; exit 1; }
+else
+  echo "[pre-commit] 警告：scripts/check.sh 缺失或不可执行——质量门空转（本仓无机械判据）"
+fi

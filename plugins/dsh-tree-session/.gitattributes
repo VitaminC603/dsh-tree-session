@@ -1,0 +1,2 @@
+# Shell 脚本与 git 钩子：跨平台保持 LF（CRLF 会弄坏 shebang 与 sh 解析）
+scripts/** text eol=lf
